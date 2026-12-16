@@ -9,13 +9,15 @@ import SwiftUI
 
 struct ContentView: View {
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        VStack(spacing: 12) {
+            Text("Hello from the menu bar")
+                .font(.headline)
+            Button("Quit") {
+                NSApplication.shared.terminate(nil)
+            }
         }
         .padding()
+        .frame(width: 360, height: 440)
     }
 }
 
