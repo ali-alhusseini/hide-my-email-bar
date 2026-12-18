@@ -20,16 +20,33 @@ struct ICloudClient {
 
     let cookies: [HTTPCookie]
 
-    func fetchAliases() async throws -> [Alias] {
-        let account = try await validate()
+    struct FetchResult {
+        let aliases: [Alias]
+        /// Every session cookie, including any iCloud renewed. `nil` if none changed.
+        let updatedCookies: [HTTPCookie]?
+    }
+
+    func fetchAliases() async throws -> FetchResult {
+        // iCloud can renew session cookies in any response, so carry the newest set forward.
+        var jar = cookies
+
+        let (account, validateCookies) = try await validate(cookies: jar)
+        jar = Self.merge(jar, with: validateCookies)
+
         let url = account.serviceURL.appending(path: "v2/hme/list")
-        let data = try await send(makeRequest(url, dsid: account.dsid))
+        let (data, listCookies) = try await send(makeRequest(url, dsid: account.dsid, cookies: jar))
+        jar = Self.merge(jar, with: listCookies)
 
         let response = try JSONDecoder().decode(ListResponse.self, from: data)
         guard response.success, let result = response.result else {
             throw AppError.apiError(response.error?.errorMessage ?? "iCloud returned an error.")
         }
-        return result.hmeEmails
+
+        let renewed = validateCookies.count + listCookies.count
+        if renewed > 0 {
+            logger.info("iCloud renewed \(renewed) session cookies")
+        }
+        return FetchResult(aliases: result.hmeEmails, updatedCookies: renewed > 0 ? jar : nil)
     }
 
     // MARK: - Steps
@@ -39,21 +56,22 @@ struct ICloudClient {
         let dsid: String
     }
 
-    private func validate() async throws -> Account {
-        var request = makeRequest(URL(string: "https://setup.icloud.com/setup/ws/1/validate")!, dsid: nil)
+    private func validate(cookies: [HTTPCookie]) async throws -> (Account, [HTTPCookie]) {
+        var request = makeRequest(URL(string: "https://setup.icloud.com/setup/ws/1/validate")!,
+                                  dsid: nil, cookies: cookies)
         request.httpMethod = "POST"
-        let data = try await send(request)
+        let (data, newCookies) = try await send(request)
 
         let response = try JSONDecoder().decode(ValidateResponse.self, from: data)
         guard let urlString = response.webservices["premiummailsettings"]?.url,
               let url = URL(string: urlString)
         else { throw AppError.serviceUnavailable }
-        return Account(serviceURL: url, dsid: response.dsInfo.dsid)
+        return (Account(serviceURL: url, dsid: response.dsInfo.dsid), newCookies)
     }
 
     // MARK: - HTTP
 
-    private func makeRequest(_ url: URL, dsid: String?) -> URLRequest {
+    private func makeRequest(_ url: URL, dsid: String?, cookies: [HTTPCookie]) -> URLRequest {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "clientBuildNumber", value: Self.clientBuildNumber),
@@ -76,17 +94,40 @@ struct ICloudClient {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws -> Data {
+    /// Sends a request and returns the body plus any cookies the response set.
+    private func send(_ request: URLRequest) async throws -> (Data, [HTTPCookie]) {
         let (data, response) = try await Self.session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
         // Log the path and status only: never cookies or response bodies.
         logger.info("\(request.httpMethod ?? "GET", privacy: .public) \(request.url?.path ?? "?", privacy: .public) → \(status)")
 
         switch status {
-        case 200..<300: return data
+        case 200..<300: return (data, Self.setCookies(in: http, for: request.url))
         case 401, 403, 421, 450: throw AppError.sessionExpired
         default: throw AppError.badResponse(status: status)
         }
+    }
+
+    // MARK: - Cookies
+
+    /// The cookies a response sets with its Set-Cookie headers.
+    private static func setCookies(in response: HTTPURLResponse?, for url: URL?) -> [HTTPCookie] {
+        guard let response, let url,
+              let header = response.value(forHTTPHeaderField: "Set-Cookie")
+        else { return [] }
+        return HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: url)
+    }
+
+    /// Replaces old cookies with new ones of the same name, and drops new ones that have
+    /// already expired (that's how a server deletes a cookie). Matching by name alone is
+    /// enough because every request sends every cookie, whatever its domain.
+    static func merge(_ old: [HTTPCookie], with new: [HTTPCookie]) -> [HTTPCookie] {
+        guard !new.isEmpty else { return old }
+        let newNames = Set(new.map(\.name))
+        let now = Date.now
+        return old.filter { !newNames.contains($0.name) }
+            + new.filter { ($0.expiresDate ?? .distantFuture) > now }
     }
 
     // MARK: - Response shapes

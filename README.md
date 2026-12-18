@@ -9,7 +9,11 @@ Built with SwiftUI. Runs on macOS 14 and later, and uses Apple's Liquid Glass de
 - **Lives in the menu bar.** No Dock icon, no main window.
 - **Search** across address, label and note as you type.
 - **Copy** with one click on a row, or press <kbd>Return</kbd> to copy the top result.
+- **Keyboard friendly.** <kbd>↑</kbd> and <kbd>↓</kbd> pick an address, <kbd>Return</kbd> copies it, <kbd>Esc</kbd> clears the search.
+- **Hide inactive addresses** with one click in the **⋯** menu.
+- **Launch at login**, also from the **⋯** menu.
 - **Offline cache.** The last list you loaded stays visible even after your session expires.
+- **Longer sessions.** When iCloud renews your session cookies, the app saves the new ones.
 - **Liquid Glass UI.** Glass search field, merged glass toolbar buttons, glass copy buttons and a tinted "Copied" toast on macOS 26, with a frosted-material look on macOS 14 and 15.
 
 ## Requirements
@@ -32,7 +36,7 @@ Press <kbd>⌘R</kbd> in Xcode. An envelope icon appears in the menu bar. Click 
 Apple doesn't offer a public API for Hide My Email, so the app uses the same private endpoints that [www.icloud.com](https://www.icloud.com) uses:
 
 1. You sign in on Apple's own iCloud.com page, shown inside the app. The app never sees your password.
-2. Once signed in, the app saves only the iCloud session cookies, in your login **Keychain**.
+2. Once signed in, the app saves only the iCloud session cookies, in your login **Keychain**. When iCloud sends renewed cookies, it replaces the saved ones.
 3. It validates the session (`setup.icloud.com/setup/ws/1/validate`) to find the Hide My Email service, then loads your addresses from `…/v2/hme/list`.
 4. The address list (no credentials) is cached in the app's sandbox container under Application Support.
 
