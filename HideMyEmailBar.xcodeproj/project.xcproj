@@ -11,24 +11,10 @@
     ],
   },
   "files": [
-    { "path": ".gitignore", "target-membership": [ "HideMyEmailBar/resources" ] },
-    { "path": "README.md", "target-membership": [ "HideMyEmailBar/resources" ] },
-    { "path": "BUILD.md", "target-membership": [ "HideMyEmailBar/resources" ] },
+    { "path": ".gitignore" },
+    { "path": "README.md" },
+    { "kind": "folder", "path": "HideMyEmailBar", "target-membership": [ "HideMyEmailBar" ] },
     {
-      "kind": "folder",
-      "path": "HideMyEmailBar",
-      "target-membership": [
-        "HideMyEmailBar",
-      ],
-      "membership-exceptions": [
-        {
-          "target": "HideMyEmailBar",
-          "exclusions": [
-            "Info.plist",
-          ],
-        },
-      ],
-    }, {
       "kind": "group",
       "name": "Products",
       "children": [

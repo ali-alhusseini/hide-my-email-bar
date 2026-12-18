@@ -10,6 +10,26 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AliasStore.self) private var store
     @State private var query = ""
+    @Namespace private var glass
+    
+    private var header: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Search", text: $query)
+                    .textFieldStyle(.plain)
+                    .onSubmit {
+                        copyTopResult()
+                    }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .glassBackground(in: .capsule)
+            
+            toolbar
+        }
+    }
     
     private var results: [Alias] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -19,8 +39,7 @@ struct ContentView: View {
     
     var body: some View {
         VStack(spacing: 10) {
-            TextField("Search", text: $query)
-                .onSubmit(copyTopResult)
+            header
             
             ScrollView {
                 LazyVStack(spacing: 4) {
@@ -35,10 +54,78 @@ struct ContentView: View {
         }
         .padding(12)
         .frame(width: 360, height: 440)
+        .overlay(alignment: .bottom) { toast }
+        .animation(.spring(duration: 0.3), value: store.copiedAddress)
     }
     
     private func copyTopResult() {
         if let first = results.first { store.copy(first) }
+    }
+}
+
+// MARK: - Toolbar and toast
+
+extension ContentView {
+    @ViewBuilder
+    private var toolbar: some View {
+        if #available(macOS 26, *) {
+            // Two glass shapes with the same union id render as one merged pill.
+            GlassEffectContainer {
+                HStack(spacing: 0) {
+                    refreshButton
+                        .glassEffect(.regular.interactive())
+                        .glassEffectUnion(id: "toolbar", namespace: glass)
+                    moreMenu
+                        .glassEffect(.regular.interactive())
+                        .glassEffectUnion(id: "toolbar", namespace: glass)
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                refreshButton
+                moreMenu
+            }
+            .background(.regularMaterial, in: .capsule)
+        }
+    }
+
+    private var refreshButton: some View {
+        Button {
+            // refresh
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button("Quit Hide My Email Bar") {
+                NSApplication.shared.terminate(nil)
+            }
+            .keyboardShortcut("q")
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: 30, height: 30)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+    }
+
+    @ViewBuilder
+    private var toast: some View {
+        if store.copiedAddress != nil {
+            Label("Copied", systemImage: "checkmark")
+                .font(.callout.weight(.semibold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glassBackground(in: .capsule, tint: .green)
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 }
 
@@ -63,6 +150,8 @@ struct AliasRow: View {
                 Spacer()
                 Image(systemName: isCopied ? "checkmark.circle.fill" : "document.on.document")
                     .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 28, height: 28)
+                    .glassBackground(in: .circle, interactive: true)
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
