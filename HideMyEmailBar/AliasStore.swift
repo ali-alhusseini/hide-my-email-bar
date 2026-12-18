@@ -8,6 +8,7 @@
 import AppKit
 import Observation
 import OSLog
+import ServiceManagement
 
 @Observable
 final class AliasStore {
@@ -17,12 +18,14 @@ final class AliasStore {
     private(set) var errorMessage: String?
     private(set) var lastUpdated: Date?
     private(set) var copiedAddress: String?
+    private(set) var launchAtLogin = false
 
     private let logger = Logger(subsystem: "local.hidemyemailbar", category: "store")
 
     init() {
         isSignedIn = !CookieVault.load().isEmpty
         loadCache()
+        refreshLaunchAtLogin()
     }
 
     // MARK: - Session
@@ -67,8 +70,16 @@ final class AliasStore {
         defer { isLoading = false }
 
         do {
-            let fresh = try await ICloudClient(cookies: cookies).fetchAliases()
-            aliases = fresh.sorted { $0.createdAt > $1.createdAt }
+            let result = try await ICloudClient(cookies: cookies).fetchAliases()
+            if let updated = result.updatedCookies {
+                // Keeping renewed cookies makes the session last longer.
+                do {
+                    try CookieVault.save(updated)
+                } catch {
+                    logger.error("Couldn't save renewed cookies: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            aliases = result.aliases.sorted { $0.createdAt > $1.createdAt }
             lastUpdated = .now
             errorMessage = nil
             saveCache()
@@ -79,6 +90,32 @@ final class AliasStore {
             logger.error("Refresh failed: \(error.localizedDescription, privacy: .public)")
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Launch at login
+
+    /// Reads the current setting, which the user can also change in System Settings.
+    func refreshLaunchAtLogin() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            logger.error("Launch at login: \(error.localizedDescription, privacy: .public)")
+            errorMessage = "Couldn't change Launch at Login: \(error.localizedDescription)"
+        }
+
+        if SMAppService.mainApp.status == .requiresApproval {
+            errorMessage = "Allow Hide My Email Bar in System Settings → General → Login Items."
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        refreshLaunchAtLogin()
     }
 
     // MARK: - Copy

@@ -10,6 +10,9 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AliasStore.self) private var store
     @State private var query = ""
+    @State private var selection: Alias.ID?
+    @FocusState private var searchFocused: Bool
+    @AppStorage("hideInactive") private var hideInactive = false
     @Namespace private var glass
     
     private var header: some View {
@@ -19,9 +22,11 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                 TextField("Search", text: $query)
                     .textFieldStyle(.plain)
-                    .onSubmit {
-                        copyTopResult()
-                    }
+                    .focused($searchFocused)
+                    .onSubmit(copyTarget)
+                    .onKeyPress(.downArrow) { moveSelection(by: 1) }
+                    .onKeyPress(.upArrow) { moveSelection(by: -1) }
+                    .onKeyPress(.escape) { clearSearch() }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -31,10 +36,15 @@ struct ContentView: View {
         }
     }
     
+    /// Every alias, or only the active ones if inactive ones are hidden.
+    private var visible: [Alias] {
+        hideInactive ? store.aliases.filter(\.isActive) : store.aliases
+    }
+
     private var results: [Alias] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if q.isEmpty { return store.aliases }
-        return store.aliases.filter { $0.matches(q) }
+        if q.isEmpty { return visible }
+        return visible.filter { $0.matches(q) }
     }
     
     var body: some View {
@@ -43,7 +53,10 @@ struct ContentView: View {
             if let message = store.errorMessage {
                 errorBanner(message)
             }
+            // Fill the space between header and footer, so the header stays at the
+            // top even when the content (like an empty state) is short.
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer
         }
         .padding(12)
@@ -51,6 +64,12 @@ struct ContentView: View {
         .overlay(alignment: .bottom) { toast }
         .animation(.spring(duration: 0.3), value: store.copiedAddress)
         .task { await store.refreshIfStale() }
+        .onAppear {
+            searchFocused = true
+            store.refreshLaunchAtLogin()
+        }
+        .onChange(of: query) { selection = nil }
+        .onChange(of: hideInactive) { selection = nil }
     }
 
     @ViewBuilder
@@ -65,19 +84,40 @@ struct ContentView: View {
                     .prominentGlassButtonStyle()
             }
         } else if store.aliases.isEmpty && store.isLoading {
-            ProgressView().frame(maxHeight: .infinity)
+            ProgressView()
+        } else if results.isEmpty && query.isEmpty {
+            ContentUnavailableView(
+                "No Addresses",
+                systemImage: "envelope",
+                description: Text(hideInactive
+                    ? "All your addresses are inactive. Show them from the ⋯ menu."
+                    : "Create one in iCloud settings on your iPhone or Mac, then refresh.")
+            )
         } else if results.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {
+            list
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
                     ForEach(results) { alias in
                         AliasRow(alias: alias,
+                                 isSelected: alias.id == selection,
                                  isCopied: store.copiedAddress == alias.address) {
+                            selection = alias.id
                             store.copy(alias)
                         }
+                        .id(alias.id)
                     }
                 }
+            }
+            .onChange(of: selection) {
+                // Keep the row picked with the arrow keys on screen.
+                if let selection { proxy.scrollTo(selection) }
             }
         }
     }
@@ -99,7 +139,11 @@ struct ContentView: View {
 
     private var footer: some View {
         HStack {
-            Text("^[\(store.aliases.count) address](inflect: true)")
+            if hideInactive, visible.count < store.aliases.count {
+                Text("\(visible.count) of \(store.aliases.count) addresses")
+            } else {
+                Text("^[\(store.aliases.count) address](inflect: true)")
+            }
             Spacer()
             if let lastUpdated = store.lastUpdated {
                 Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
@@ -109,8 +153,32 @@ struct ContentView: View {
         .foregroundStyle(.secondary)
     }
     
-    private func copyTopResult() {
-        if let first = results.first { store.copy(first) }
+    // MARK: - Keyboard
+
+    /// Return copies the selected alias, or the top result if nothing is selected.
+    private func copyTarget() {
+        let alias = results.first(where: { $0.id == selection }) ?? results.first
+        if let alias { store.copy(alias) }
+    }
+
+    /// ↓ and ↑ move the selection through the results, stopping at either end.
+    private func moveSelection(by offset: Int) -> KeyPress.Result {
+        guard !results.isEmpty else { return .ignored }
+        let next: Int
+        if let current = results.firstIndex(where: { $0.id == selection }) {
+            next = min(max(current + offset, 0), results.count - 1)
+        } else {
+            next = offset > 0 ? 0 : results.count - 1
+        }
+        selection = results[next].id
+        return .handled
+    }
+
+    /// Escape clears the search. With nothing to clear, it does its usual job.
+    private func clearSearch() -> KeyPress.Result {
+        guard !query.isEmpty else { return .ignored }
+        query = ""
+        return .handled
     }
 }
 
@@ -166,6 +234,12 @@ extension ContentView {
                 Button("Sign In…") { showSignIn() }
             }
             Divider()
+            Toggle("Hide Inactive Addresses", isOn: $hideInactive)
+            Toggle("Launch at Login", isOn: Binding(
+                get: { store.launchAtLogin },
+                set: { store.setLaunchAtLogin($0) }
+            ))
+            Divider()
             Button("Quit Hide My Email Bar") {
                 NSApplication.shared.terminate(nil)
             }
@@ -201,6 +275,7 @@ extension ContentView {
 
 struct AliasRow: View {
     let alias: Alias
+    let isSelected: Bool
     let isCopied: Bool
     let onCopy: () -> Void
     
@@ -218,13 +293,15 @@ struct AliasRow: View {
                         .truncationMode(.middle)
                 }
                 Spacer()
-                Image(systemName: isCopied ? "checkmark.circle.fill" : "document.on.document")
+                Image(systemName: isCopied ? "checkmark.circle.fill" : "doc.on.doc")
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 28, height: 28)
                     .glassBackground(in: .circle, interactive: true)
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
+            .background(isSelected ? Color.accentColor.opacity(0.2) : .clear,
+                        in: .rect(cornerRadius: 10))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
