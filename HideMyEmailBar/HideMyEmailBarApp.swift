@@ -9,9 +9,11 @@ import SwiftUI
 
 @main
 struct HideMyEmailBarApp: App {
+    @State private var store = AliasStore()
+    
     var body: some Scene {
         MenuBarExtra("Hide My Email", systemImage: "envelope.badge.shield.half.filled.fill") {
-            ContentView()
+            ContentView().environment(store)
         }
         .menuBarExtraStyle(.window)
     }
