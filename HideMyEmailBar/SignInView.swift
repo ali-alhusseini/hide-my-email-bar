@@ -71,7 +71,9 @@ struct ICloudWebView: NSViewRepresentable {
         func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
             Task {
                 let cookies = await cookieStore.allCookies()
-                // Check `finished` *after* the await: see "Reentrancy" below.
+                // Check `finished` after the await, not before: this method can fire
+                // several times in a row, and another call may have finished while
+                // this one was waiting.
                 guard !finished,
                       cookies.contains(where: { $0.name == "X-APPLE-WEBAUTH-TOKEN" })
                 else { return }

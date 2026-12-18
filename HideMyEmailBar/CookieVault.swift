@@ -1,5 +1,5 @@
 //
-//  CokkieVault.swift
+//  CookieVault.swift
 //  HideMyEmailBar
 //
 //  Created by Ali Alhusseini on 2026-12-18.
