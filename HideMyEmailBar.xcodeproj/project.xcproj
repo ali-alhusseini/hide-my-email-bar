@@ -13,6 +13,7 @@
   "files": [
     { "path": ".gitignore", "target-membership": [ "HideMyEmailBar/resources" ] },
     { "path": "README.md", "target-membership": [ "HideMyEmailBar/resources" ] },
+    { "path": "BUILD.md", "target-membership": [ "HideMyEmailBar/resources" ] },
     {
       "kind": "folder",
       "path": "HideMyEmailBar",
