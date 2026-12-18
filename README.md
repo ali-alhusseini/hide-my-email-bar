@@ -22,12 +22,10 @@ Built with SwiftUI. Runs on macOS 14 and later, and uses Apple's Liquid Glass de
 
 ```bash
 git clone https://github.com/ali-alhusseini/hide-my-email-bar.git
-open hide-my-email-bar/HideMyEmailBar/HideMyEmailBar.xcodeproj
+open hide-my-email-bar/HideMyEmailBar.xcodeproj
 ```
 
 Press <kbd>⌘R</kbd> in Xcode. An envelope icon appears in the menu bar. Click it, choose **Sign In…**, and sign in to iCloud.com in the window that opens. Tick **Keep me signed in** so the session lasts longer.
-
-Want to build it yourself and learn Swift along the way? Follow the step-by-step [build guide](docs/BUILD_GUIDE.md).
 
 ## How it works
 
@@ -41,6 +39,8 @@ Apple doesn't offer a public API for Hide My Email, so the app uses the same pri
 **Sign Out** in the **⋯** menu deletes the Keychain entry and the cache.
 
 ### Project layout
+
+All source files are in the `HideMyEmailBar/` folder.
 
 | File | Purpose |
 | --- | --- |
