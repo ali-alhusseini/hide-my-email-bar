@@ -40,7 +40,35 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 10) {
             header
-            
+            if let message = store.errorMessage {
+                errorBanner(message)
+            }
+            content
+            footer
+        }
+        .padding(12)
+        .frame(width: 360, height: 440)
+        .overlay(alignment: .bottom) { toast }
+        .animation(.spring(duration: 0.3), value: store.copiedAddress)
+        .task { await store.refreshIfStale() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.aliases.isEmpty && !store.isSignedIn {
+            ContentUnavailableView {
+                Label("Not signed in", systemImage: "person.crop.circle.badge.questionmark")
+            } description: {
+                Text("Sign in to iCloud.com to load your Hide My Email addresses.")
+            } actions: {
+                Button("Sign In…", action: showSignIn)
+                    .prominentGlassButtonStyle()
+            }
+        } else if store.aliases.isEmpty && store.isLoading {
+            ProgressView().frame(maxHeight: .infinity)
+        } else if results.isEmpty {
+            ContentUnavailableView.search(text: query)
+        } else {
             ScrollView {
                 LazyVStack(spacing: 4) {
                     ForEach(results) { alias in
@@ -52,10 +80,33 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(12)
-        .frame(width: 360, height: 440)
-        .overlay(alignment: .bottom) { toast }
-        .animation(.spring(duration: 0.3), value: store.copiedAddress)
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.callout)
+            Spacer()
+            if !store.isSignedIn {
+                Button("Sign In…", action: showSignIn)
+            }
+        }
+        .padding(10)
+        .glassBackground(in: .rect(cornerRadius: 12), tint: .orange)
+    }
+
+    private var footer: some View {
+        HStack {
+            Text("^[\(store.aliases.count) address](inflect: true)")
+            Spacer()
+            if let lastUpdated = store.lastUpdated {
+                Text("Updated \(lastUpdated, format: .relative(presentation: .named))")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
     
     private func copyTopResult() {
@@ -91,17 +142,30 @@ extension ContentView {
 
     private var refreshButton: some View {
         Button {
-            // refresh
+            Task { await store.refresh() }
         } label: {
-            Image(systemName: "arrow.clockwise")
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
+            Group {
+                if store.isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!store.isSignedIn || store.isLoading)
     }
 
     private var moreMenu: some View {
         Menu {
+            if store.isSignedIn {
+                Button("Sign Out", role: .destructive) { store.signOut() }
+            } else {
+                Button("Sign In…") { showSignIn() }
+            }
+            Divider()
             Button("Quit Hide My Email Bar") {
                 NSApplication.shared.terminate(nil)
             }
@@ -125,6 +189,12 @@ extension ContentView {
                 .glassBackground(in: .capsule, tint: .green)
                 .padding(.bottom, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+    
+    private func showSignIn() {
+        SignInWindowController.shared.show { cookies in
+            Task { await store.signIn(with: cookies) }
         }
     }
 }
