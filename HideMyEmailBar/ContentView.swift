@@ -43,7 +43,10 @@ struct ContentView: View {
             if let message = store.errorMessage {
                 errorBanner(message)
             }
+            // Fill the space between header and footer, so the header stays at the
+            // top even when the content (like an empty state) is short.
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer
         }
         .padding(12)
@@ -65,7 +68,7 @@ struct ContentView: View {
                     .prominentGlassButtonStyle()
             }
         } else if store.aliases.isEmpty && store.isLoading {
-            ProgressView().frame(maxHeight: .infinity)
+            ProgressView()
         } else if results.isEmpty {
             ContentUnavailableView.search(text: query)
         } else {
